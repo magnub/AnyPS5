@@ -3304,7 +3304,7 @@ static float LgammaMsunFloat(float x, int& sign) {
     }
     if (ix < 0x35000000) {
         if (bits < 0) sign = -1;
-        return -LogfMsun(std::fabs(x), true);
+        return -LogfMsun(std::bit_cast<float>(ix), true);
     }
     float adjustment = 0.0f;
     if (bits < 0) {
