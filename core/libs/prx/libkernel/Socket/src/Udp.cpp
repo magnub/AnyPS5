@@ -420,6 +420,23 @@ bool PeerConnected(const Socket& socket) {
     socklen_t size = sizeof(peer);
     return ::getpeername(socket.value, reinterpret_cast<sockaddr*>(&peer), &size) == 0;
 }
+std::int64_t ReceiveWithSource(const Socket& socket, void* buffer, std::size_t length, int flags, sockaddr_storage& source, socklen_t& size) {
+#ifdef __APPLE__
+    if (socket.type == 2 && (socket.family == 2 || socket.family == 28)) {
+        sockaddr_storage peer{};
+        socklen_t peerSize = sizeof(peer);
+        if (::getpeername(socket.value, reinterpret_cast<sockaddr*>(&peer), &peerSize) == 0) {
+            const auto received = ::recvfrom(socket.value, buffer, length, flags, nullptr, nullptr);
+            if (received >= 0) {
+                source = peer;
+                size = peerSize;
+            }
+            return received;
+        }
+    }
+#endif
+    return ::recvfrom(socket.value, static_cast<char*>(buffer), static_cast<int>(length), flags, reinterpret_cast<sockaddr*>(&source), &size);
+}
 bool Multicast(const sockaddr_storage& address) {
     if (address.ss_family == AF_INET) return (reinterpret_cast<const unsigned char*>(&reinterpret_cast<const sockaddr_in&>(address).sin_addr)[0] & 0xf0) == 0xe0;
     return address.ss_family == AF_INET6 && reinterpret_cast<const unsigned char*>(&reinterpret_cast<const sockaddr_in6&>(address).sin6_addr)[0] == 0xff;
@@ -3003,8 +3020,7 @@ std::int64_t APS5_VABI recvfrom_nid_postfix(int descriptor, void* buffer, std::u
             NativeReceiveFlags(flags, socket->type), reinterpret_cast<sockaddr*>(&native), &size);
     }
 #else
-    std::int64_t result = ::recvfrom(socket->value, static_cast<char*>(buffer), static_cast<int>(limit),
-        NativeReceiveFlags(flags, socket->type), reinterpret_cast<sockaddr*>(&native), &size);
+    std::int64_t result = ReceiveWithSource(*socket, buffer, static_cast<std::size_t>(limit), NativeReceiveFlags(flags, socket->type), native, size);
 #endif
 #ifdef _WIN32
     if (result < 0 && (socket->type == 2 || socket->type == 5) && WSAGetLastError() == WSAEMSGSIZE) result = static_cast<int>(limit);
@@ -3482,8 +3498,7 @@ std::int64_t APS5_VABI recvmsg_nid_postfix(int descriptor, GuestMsghdr* message,
             if (received < 0) return Fail(error);
         } else
 #endif
-        if (!shut) received = ::recvfrom(socket->value, buffer.data(), static_cast<int>(buffer.size()),
-            NativeReceiveFlags(flags, socket->type), reinterpret_cast<sockaddr*>(&native), &size);
+        if (!shut) received = ReceiveWithSource(*socket, buffer.data(), buffer.size(), NativeReceiveFlags(flags, socket->type), native, size);
         if (received < 0) {
 #ifdef _WIN32
             if (!records || WSAGetLastError() != WSAEMSGSIZE) return Fail(ReceiveError(*socket));
