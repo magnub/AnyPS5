@@ -17,6 +17,7 @@
 namespace {
 
 constexpr int DontWait = 0x80;
+constexpr int Peek = 0x2;
 
 void Require(bool value, const char* message) {
     if (value) return;
@@ -135,6 +136,8 @@ void CheckReceive(std::string_view api) {
     for (int iteration = 0; iteration < 32; ++iteration) {
         const char byte = 'x';
         Require(sceNetSend(connection.sender, &byte, 1, 0) == 1, "send race payload");
+        char arrived = 0;
+        Require(sceNetRecv(connection.receiver, &arrived, 1, Peek) == 1 && arrived == byte, "wait for the race payload");
         std::barrier start(readers + 1);
         std::vector<std::future<std::pair<std::int64_t, int>>> receiving;
         for (int index = 0; index < readers; ++index)
